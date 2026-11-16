@@ -931,10 +931,6 @@
         (rd WritableReg)
         (name BoxExternalName)
         (offset i64))
-       (LoadExtNameFar
-        (rd WritableReg)
-        (name BoxExternalName)
-        (offset i64))
 
        ;; Load address referenced by `mem` into `rd`.
        (LoadAddr
@@ -1013,7 +1009,10 @@
        ;; means that the internal codegen can't use these registers.
        (StackProbeLoop (start WritableReg)
                        (end Reg)
-                       (step Imm12))))
+                       (step Imm12))
+
+       ;; Real allocator uses with exact capture locations at an indirect call.
+       (CaptureCall (info BoxCaptureCallInfo))))
 
 (spec (MInst.AluRRImmLogic alu_op size rd rn imml)
       (provide
@@ -1337,6 +1336,7 @@
 
 (type BoxCallInfo (primitive BoxCallInfo))
 (type BoxCallIndInfo (primitive BoxCallIndInfo))
+(type BoxCaptureCallInfo (primitive BoxCaptureCallInfo))
 (type BoxReturnCallInfo (primitive BoxReturnCallInfo))
 (type BoxReturnCallIndInfo (primitive BoxReturnCallIndInfo))
 (type BranchTarget (primitive BranchTarget))
@@ -3951,12 +3951,15 @@
             (_ Unit (emit (MInst.LoadExtNameNear dst extname offset))))
         dst))
 
-;; Helper for emitting `MInst.LoadExtNameFar` instructions.
+;; Far addresses share a literal per symbol/addend within each constant island.
+(decl emit_symbol_constant (BoxExternalName i64) VCodeConstant)
+(extern constructor emit_symbol_constant emit_symbol_constant)
+
 (decl load_ext_name_far (BoxExternalName i64) Reg)
 (rule (load_ext_name_far extname offset)
-      (let ((dst WritableReg (temp_writable_reg $I64))
-            (_ Unit (emit (MInst.LoadExtNameFar dst extname offset))))
-        dst))
+      (aarch64_uload64
+        (AMode.Const (emit_symbol_constant extname offset))
+        (mem_flags_trusted_data)))
 
 ;; Lower the address of a load or a store.
 ;;

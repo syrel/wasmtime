@@ -317,7 +317,10 @@
        (SequencePoint)
 
        ;; An instruction assembled outside of cranelift-codegen.
-       (External (inst AssemblerInst))))
+       (External (inst AssemblerInst))
+
+       ;; Terminal capture with exact allocator-owned sources, not C ABI arguments.
+       (CaptureCall (info BoxCaptureCallInfo))))
 
 (type AssemblerInst extern (enum))
 
@@ -329,6 +332,7 @@
 
 (type BoxCallInfo extern (enum))
 (type BoxCallIndInfo extern (enum))
+(type BoxCaptureCallInfo extern (enum))
 (type BoxReturnCallInfo extern (enum))
 (type BoxReturnCallIndInfo extern (enum))
 (type BoxAtomic128RmwSeqArgs extern (enum))

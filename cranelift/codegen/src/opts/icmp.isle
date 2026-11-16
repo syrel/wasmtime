@@ -185,6 +185,18 @@
   (if-let signed (intcc_comparable cc1 cc2))
   (compose_icmp ty (u64_or (decompose_intcc cc1) (decompose_intcc cc2)) signed x y))
 
+;; If two constants differ in exactly one bit, ignore that bit when comparing.
+;; Mask constants to their scalar width before checking the differing bit, so
+;; sign-extended narrow constants and the top bit have the same semantics.
+(rule (simplify (bor bty
+                     (eq bty x (iconst_u (fits_in_64 (ty_int ity)) a))
+                     (eq bty x (iconst_u ity b))))
+      (if-let difference (u64_and (ty_mask ity) (u64_xor a b)))
+      (if-let true (u64_is_power_of_two difference))
+      (let ((mask u64 (u64_and (ty_mask ity) (u64_not difference))))
+        (eq bty (band ity x (iconst_u ity mask))
+                (iconst_u ity (u64_and a mask)))))
+
 ;; Prefer comparing against zero
 ;; uge(x, 1) == ne(x, 0)
 (rule (simplify (uge ty x (iconst_u cty 1)))
@@ -427,7 +439,7 @@
 ;;
 ;; LZCNT/TZCNT/BSF/BSR each cost ~3 cycles on Intel and write a GPR (creating
 ;; a false dependency); the rewritten forms emit a single-cycle `test` whose
-;; result lives only in flags. JIT-less interpreters benefit even more — their
+;; result lives only in flags. JIT-less interpreters benefit even more - their
 ;; bit-counting paths are typically loops.
 ;;
 ;; The matching wasm-side fold is in WebAssembly/binaryen#8562 (LSB→ctz under
@@ -443,7 +455,7 @@
       (eq result_ty (band x_ty X (iconst_u x_ty 1)) (iconst_u x_ty 0)))
 
 ;; clz(X) == 0  iff  the MSB of X is 1, i.e.  X is signed-negative.
-;; Lowers to `test X, X; js` on x86_64 — single-instruction sign-bit test.
+;; Lowers to `test X, X; js` on x86_64 - single-instruction sign-bit test.
 (rule (simplify (eq result_ty (clz x_ty X) (iconst_u _ 0)))
       (slt result_ty X (iconst_u x_ty 0)))
 

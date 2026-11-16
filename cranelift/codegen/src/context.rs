@@ -135,6 +135,7 @@ impl Context {
             let _tt = timing::compile();
 
             self.verify_if(isa)?;
+            crate::capture::validate(&self.func, isa)?;
             self.optimize(isa, ctrl_plane)?;
             result = isa.compile_function(&self.func, &self.domtree, self.want_disasm, ctrl_plane);
         }

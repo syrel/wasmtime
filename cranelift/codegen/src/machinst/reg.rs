@@ -532,6 +532,16 @@ pub trait OperandVisitorImpl: OperandVisitor {
             OperandPos::Late,
         );
     }
+
+    /// Add a register-or-spill use before instruction clobbers, for captures.
+    fn any_use(&mut self, reg: &mut impl AsMut<Reg>) {
+        self.add_operand(
+            reg.as_mut(),
+            OperandConstraint::Any,
+            OperandKind::Use,
+            OperandPos::Early,
+        );
+    }
 }
 
 impl<T: OperandVisitor> OperandVisitorImpl for T {}

@@ -35,6 +35,15 @@
 (rule (simplify (band (ty_int_vec128 ty) x (bnot ty x))) (subsume (iconst_u ty 0)))
 (rule (simplify (band (ty_int_vec128 ty) (bnot ty x) x)) (subsume (iconst_u ty 0)))
 
+;; A mask confined to the zero bits of a left shift observes only the tag.
+;; Use the ordinary typed shift operation so counts wrap at the operand width.
+;; Constants are canonicalized to the right for both commutative operations.
+(rule (simplify (band (fits_in_64 (ty_int ty))
+                     (bor ty (ishl ty _ (iconst _ shift)) (iconst ty tag))
+                     (iconst ty mask)))
+      (if-let (u64_from_imm64 0) (imm64_and ty mask (imm64_shl ty (imm64 -1) shift)))
+      (subsume (iconst ty (imm64_and ty tag mask))))
+
 ;; (x & y) ^ (x ^ y) == x | y
 (rule (simplify (bxor ty (band ty X Y) (bxor ty X Y))) (bor ty X Y))
 

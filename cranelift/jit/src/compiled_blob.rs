@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::ptr;
 
 use cranelift_codegen::binemit::{Addend, Reloc};
@@ -6,7 +7,8 @@ use cranelift_module::{ModuleError, ModuleReloc, ModuleRelocTarget, ModuleResult
 use crate::JITMemoryProvider;
 use crate::memory::JITMemoryKind;
 
-const VENEER_SIZE: usize = 24; // ldr + br + pointer
+// Preserve the upstream slot reservation: 16 initialized bytes plus eight unused.
+const VENEER_SIZE: usize = 24;
 
 /// Reads a 32bit instruction at `iptr`, and writes it again after
 /// being altered by `modifier`
@@ -37,12 +39,18 @@ impl CompiledBlob {
         #[cfg(feature = "wasmtime-unwinder")] wasmtime_exception_data: Option<Vec<u8>>,
         kind: JITMemoryKind,
     ) -> ModuleResult<Self> {
-        // Reserve veneers for all function calls just in case
+        // Repeated symbolic calls share a range veneer, including its reservation.
+        // Other relocation target forms retain their existing per-call allowance.
         let mut veneer_count = 0;
+        let mut named_calls = HashSet::new();
         for reloc in &relocs {
-            match reloc.kind {
-                Reloc::Arm64Call => veneer_count += 1,
-                _ => {}
+            if reloc.kind == Reloc::Arm64Call {
+                if let ModuleRelocTarget::User { namespace, index } = reloc.name
+                    && !named_calls.insert((namespace, index, reloc.addend))
+                {
+                    continue;
+                }
+                veneer_count += 1;
             }
         }
 
@@ -107,7 +115,7 @@ impl CompiledBlob {
     ) {
         use std::ptr::write_unaligned;
 
-        let mut next_veneer_idx = 0;
+        let mut veneers = HashMap::new();
         let relocation_target_addr = |name: &ModuleRelocTarget, addend: Addend| {
             let addend = isize::try_from(addend).unwrap();
             get_address(name)
@@ -172,26 +180,30 @@ impl CompiledBlob {
                         let imm26 = (diff as u32) << chop >> chop;
                         unsafe { modify_inst32(iptr, |inst| inst | imm26) };
                     } else {
-                        // If the target is out of range for a direct call, insert a veneer at the
-                        // end of the function.
-                        let veneer_idx = next_veneer_idx;
-                        next_veneer_idx += 1;
-                        assert!(veneer_idx <= self.veneer_count);
-                        let veneer =
-                            unsafe { self.ptr.byte_add(self.size + veneer_idx * VENEER_SIZE) };
+                        // Out-of-range calls to the same resolved destination share
+                        // one veneer. The destination already includes its addend.
+                        let veneer = if let Some(&veneer) = veneers.get(&what) {
+                            veneer
+                        } else {
+                            let veneer_idx = veneers.len();
+                            assert!(veneer_idx < self.veneer_count);
+                            let veneer =
+                                unsafe { self.ptr.byte_add(self.size + veneer_idx * VENEER_SIZE) };
 
-                        // Write the veneer
-                        // x16 is reserved as scratch register to be used by veneers and PLT entries
-                        unsafe {
-                            write_unaligned(
-                                veneer.cast::<u32>(),
-                                0x58000050, // ldr x16, 0x8
-                            );
-                            write_unaligned(
-                                veneer.byte_add(4).cast::<u32>(),
-                                0xd61f0200, // br x16
-                            );
-                            write_unaligned(veneer.byte_add(8).cast::<u64>(), what as u64);
+                            // x16 is reserved for veneers and PLT entries.
+                            unsafe {
+                                write_unaligned(
+                                    veneer.cast::<u32>(),
+                                    0x58000050, // ldr x16, 0x8
+                                );
+                                write_unaligned(
+                                    veneer.byte_add(4).cast::<u32>(),
+                                    0xd61f0200, // br x16
+                                );
+                                write_unaligned(veneer.byte_add(8).cast::<u64>(), what as u64);
+                            }
+                            veneers.insert(what, veneer);
+                            veneer
                         };
 
                         // Set the veneer as target of the call

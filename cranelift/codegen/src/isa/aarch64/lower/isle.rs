@@ -38,6 +38,7 @@ use regalloc2::PReg;
 
 type BoxCallInfo = Box<CallInfo<ExternalName>>;
 type BoxCallIndInfo = Box<CallInfo<Reg>>;
+type BoxCaptureCallInfo = Box<crate::isa::aarch64::inst::CaptureCallInfo>;
 type BoxReturnCallInfo = Box<ReturnCallInfo<ExternalName>>;
 type BoxReturnCallIndInfo = Box<ReturnCallInfo<Reg>>;
 type VecMachLabel = Vec<MachLabel>;
@@ -854,6 +855,11 @@ impl Context for IsleContext<'_, '_, MInst, AArch64Backend> {
             op,
             ShiftOpShiftImm::maybe_from_shift(shift.value().into()).unwrap(),
         )
+    }
+
+    fn emit_symbol_constant(&mut self, name: BoxExternalName, offset: i64) -> VCodeConstant {
+        self.lower_ctx
+            .use_constant(VCodeConstantData::Symbol { name, offset })
     }
 
     fn is_pic(&mut self) -> bool {

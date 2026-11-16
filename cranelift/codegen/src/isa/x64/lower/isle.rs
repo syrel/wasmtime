@@ -31,6 +31,7 @@ use regalloc2::PReg;
 /// optional, we reduce the number of heap allocations in Winch.
 type BoxCallInfo = Box<CallInfo<ExternalName>>;
 type BoxCallIndInfo = Box<CallInfo<RegMem>>;
+type BoxCaptureCallInfo = Box<crate::isa::x64::inst::CaptureCallInfo>;
 type BoxReturnCallInfo = Box<ReturnCallInfo<ExternalName>>;
 type BoxReturnCallIndInfo = Box<ReturnCallInfo<Reg>>;
 type VecArgPair = Vec<ArgPair>;

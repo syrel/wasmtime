@@ -1,3 +1,4 @@
+use crate::capture::{CaptureLocation, CaptureSite, CaptureValue};
 use crate::ir::KnownSymbol;
 use crate::ir::immediates::{Ieee32, Ieee64};
 use crate::isa::x64::external::{AsmInst, CraneliftRegisters, PairedGpr};
@@ -491,6 +492,65 @@ pub(crate) fn emit(
             sink.add_call_site();
         }
 
+        Inst::CaptureCall { info: call } => {
+            let frame = state.frame_layout();
+            let frame_size = frame.active_size() + frame.setup_area_size;
+            let values = call
+                .values
+                .iter()
+                .map(|source| {
+                    let (ty, location) = match *source {
+                        CaptureOperand::Constant { bits, ty } => {
+                            (ty, CaptureLocation::Constant(bits))
+                        }
+                        CaptureOperand::Value { reg, ty } => {
+                            let location = if let Some(slot) = reg.to_spillslot() {
+                                let offset = u32::try_from(frame.spillslot_offset(slot)).unwrap()
+                                    + frame.outgoing_args_size;
+                                debug_assert!(
+                                    offset >= frame.outgoing_args_size + frame.stackslots_size
+                                );
+                                debug_assert!(
+                                    offset + ty.bytes()
+                                        <= frame.outgoing_args_size
+                                            + frame.fixed_frame_storage_size
+                                );
+                                CaptureLocation::Stack(offset)
+                            } else {
+                                let real = reg.to_real_reg().expect("allocated capture source");
+                                match real.class() {
+                                    RegClass::Int => {
+                                        debug_assert!(!matches!(real.hw_enc(), 4 | 5));
+                                        CaptureLocation::IntegerRegister(real.hw_enc())
+                                    }
+                                    RegClass::Float => {
+                                        CaptureLocation::FloatRegister(real.hw_enc())
+                                    }
+                                    RegClass::Vector => unreachable!("unsupported capture class"),
+                                }
+                            };
+                            (ty, location)
+                        }
+                    };
+                    CaptureValue { ty, location }
+                })
+                .collect();
+            debug_assert_eq!(call.call.callee_pop_size, 0);
+            debug_assert!(call.call.try_call_info.is_none());
+            let stack_map = state.take_stack_map();
+            debug_assert!(stack_map.is_none());
+            let call_offset = sink.cur_offset();
+            asm::inst::callq_m::new(asm::GprMem::Gpr(Gpr::unwrap_new(call.call.dest)))
+                .emit(sink, info, state);
+            sink.add_call_site();
+            sink.push_capture_site(CaptureSite {
+                signature: call.signature,
+                call_offset,
+                return_offset: sink.cur_offset(),
+                frame_size,
+                values,
+            });
+        }
         Inst::CallUnknown {
             info: call_info, ..
         } => {

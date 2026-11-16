@@ -508,7 +508,7 @@ impl Inst {
 
             // c.lui
             //
-            // c.lui loads the non-zero 6-bit immediate field into bits 17–12
+            // c.lui loads the non-zero 6-bit immediate field into bits 17-12
             // of the destination register, clears the bottom 12 bits, and
             // sign-extends bit 17 into all higher bits of the destination.
             Inst::Lui { rd, imm: imm20 }

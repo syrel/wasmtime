@@ -293,6 +293,7 @@ pub struct MachBuffer<I: VCodeInst> {
     /// Each entry is an `(offset, span, stack_map)` triple. Entries are sorted
     /// by code offset, and each stack map covers `span` bytes on the stack.
     user_stack_maps: SmallVec<[(CodeOffset, u32, ir::UserStackMap); 8]>,
+    capture_sites: Vec<crate::capture::CaptureSite>,
     /// Any unwind info at a given location.
     unwind_info: SmallVec<[(CodeOffset, UnwindInst); 8]>,
     /// The current source location in progress (after `start_srcloc()` and
@@ -380,6 +381,7 @@ impl MachBufferFinalized<Stencil> {
             debug_tags: self.debug_tags,
             debug_tag_pool: self.debug_tag_pool,
             user_stack_maps: self.user_stack_maps,
+            capture_sites: self.capture_sites,
             unwind_info: self.unwind_info,
             alignment: self.alignment,
             frame_layout: self.frame_layout,
@@ -421,6 +423,7 @@ pub struct MachBufferFinalized<T: CompilePhase> {
     /// Each entry is an `(offset, span, stack_map)` triple. Entries are sorted
     /// by code offset, and each stack map covers `span` bytes on the stack.
     pub(crate) user_stack_maps: SmallVec<[(CodeOffset, u32, ir::UserStackMap); 8]>,
+    pub(crate) capture_sites: Vec<crate::capture::CaptureSite>,
     /// Stack frame layout metadata. If provided for a MachBuffer
     /// containing a function body, this allows interpretation of
     /// runtime state given a view of an active stack frame.
@@ -513,6 +516,7 @@ impl<I: VCodeInst> MachBuffer<I> {
             debug_tags: vec![],
             debug_tag_pool: vec![],
             user_stack_maps: SmallVec::new(),
+            capture_sites: Vec::new(),
             unwind_info: SmallVec::new(),
             cur_srcloc: None,
             label_offsets: SmallVec::new(),
@@ -689,6 +693,13 @@ impl<I: VCodeInst> MachBuffer<I> {
             let data = constant.as_slice();
             self.data[offset as usize..][..data.len()].copy_from_slice(data);
             alignment = constant.alignment().max(alignment);
+            if let VCodeConstantData::Symbol {
+                name,
+                offset: addend,
+            } = constant
+            {
+                self.add_reloc_at_offset(offset, Reloc::Abs8, &**name, *addend);
+            }
         }
         alignment
     }
@@ -1674,11 +1685,18 @@ impl<I: VCodeInst> MachBuffer<I> {
             debug_tags: self.debug_tags,
             debug_tag_pool: self.debug_tag_pool,
             user_stack_maps: self.user_stack_maps,
+            capture_sites: self.capture_sites,
             unwind_info: self.unwind_info,
             alignment,
             frame_layout: self.frame_layout,
             nop_units: I::gen_nop_units(),
         }
+    }
+
+    /// Record an exact capture site after allocation and final instruction emission.
+    pub(crate) fn push_capture_site(&mut self, site: crate::capture::CaptureSite) {
+        debug_assert_eq!(site.return_offset, self.cur_offset());
+        self.capture_sites.push(site);
     }
 
     /// Add an external relocation at the given offset.
@@ -1946,6 +1964,11 @@ impl<T: CompilePhase> MachBufferFinalized<T> {
     /// Get the list of trap records for this code.
     pub fn traps(&self) -> &[MachTrap] {
         &self.traps[..]
+    }
+
+    /// Exact capture locations associated with this code buffer, including cold blocks.
+    pub fn capture_sites(&self) -> &[crate::capture::CaptureSite] {
+        &self.capture_sites
     }
 
     /// Get the user stack map metadata for this code.

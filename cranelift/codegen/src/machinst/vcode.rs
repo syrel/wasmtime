@@ -19,7 +19,7 @@
 
 use crate::CodegenError;
 use crate::FxHashMap;
-use crate::ir::{self, Constant, ConstantData, ValueLabel, types};
+use crate::ir::{self, Constant, ConstantData, ExternalName, ValueLabel, types};
 use crate::ranges::Ranges;
 use crate::timing;
 use crate::trace;
@@ -32,6 +32,7 @@ use regalloc2::{
 
 use crate::HashMap;
 use crate::hash_map::Entry;
+use alloc::boxed::Box;
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
 use core::mem::take;
@@ -1832,6 +1833,7 @@ pub struct VCodeConstants {
     pool_uses: HashMap<Constant, VCodeConstant>,
     well_known_uses: HashMap<*const [u8], VCodeConstant>,
     u64s: HashMap<[u8; 8], VCodeConstant>,
+    symbols: HashMap<(ExternalName, i64), VCodeConstant>,
 }
 impl VCodeConstants {
     /// Initialize the structure with the expected number of constants.
@@ -1841,13 +1843,14 @@ impl VCodeConstants {
             pool_uses: HashMap::with_capacity(expected_num_constants),
             well_known_uses: HashMap::new(),
             u64s: HashMap::new(),
+            symbols: HashMap::new(),
         }
     }
 
     /// Insert a constant; using this method indicates that a constant value will be used and thus
     /// will be emitted to the `MachBuffer`. The current implementation can deduplicate constants
-    /// that are [VCodeConstantData::Pool] or [VCodeConstantData::WellKnown] but not
-    /// [VCodeConstantData::Generated].
+    /// other than [VCodeConstantData::Generated], including symbolic addresses
+    /// with the same external name and signed addend.
     pub fn insert(&mut self, data: VCodeConstantData) -> VCodeConstant {
         match data {
             VCodeConstantData::Generated(_) => self.constants.push(data),
@@ -1877,6 +1880,16 @@ impl VCodeConstants {
                 }
                 Entry::Occupied(o) => *o.get(),
             },
+            VCodeConstantData::Symbol { ref name, offset } => {
+                match self.symbols.entry(((**name).clone(), offset)) {
+                    Entry::Vacant(v) => {
+                        let vcode_constant = self.constants.push(data);
+                        v.insert(vcode_constant);
+                        vcode_constant
+                    }
+                    Entry::Occupied(o) => *o.get(),
+                }
+            }
         }
     }
 
@@ -1931,6 +1944,14 @@ pub enum VCodeConstantData {
     /// well. Stored as a fixed-size array of `u8` so that we do not
     /// encounter endianness problems when cross-compiling.
     U64([u8; 8]),
+    /// An eight-byte address resolved by an Abs8 relocation for each emitted
+    /// pool entry. Boxing the name keeps the existing constant enum size.
+    Symbol {
+        /// External identity to resolve when the function is installed.
+        name: Box<ExternalName>,
+        /// Signed byte offset from the resolved address.
+        offset: i64,
+    },
 }
 impl VCodeConstantData {
     /// Retrieve the constant data as a byte slice.
@@ -1939,6 +1960,7 @@ impl VCodeConstantData {
             VCodeConstantData::Pool(_, d) | VCodeConstantData::Generated(d) => d.as_slice(),
             VCodeConstantData::WellKnown(d) => d,
             VCodeConstantData::U64(value) => &value[..],
+            VCodeConstantData::Symbol { .. } => &[0; 8],
         }
     }
 

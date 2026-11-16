@@ -58,7 +58,7 @@ proptest = { workspace = true }
 mutatis = { workspace = true }
 
 [build-dependencies]
-cranelift-codegen-meta = { path = "meta", version = "0.134.2" }
+cranelift-codegen-meta = { path = "meta", version = "=0.134.2" }
 cranelift-isle = { path = "../isle/isle", version = "=0.134.2" }
 
 [features]

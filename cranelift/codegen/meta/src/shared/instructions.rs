@@ -3520,4 +3520,25 @@ pub(crate) fn define(
         )
         .other_side_effects(),
     );
+    // Append to preserve every upstream opcode number.
+    ig.push(
+        Inst::new(
+            "capture_call",
+            r#"
+        Capture-call extension, ABI revision 1. SIG is a unique site identity.
+        The first argument is a context in x0; remaining typed arguments are
+        capture sources, not ABI arguments. Their final register, stack or
+        constant locations are recorded at the indirect call. Up to two I64
+        results use x0/x1. Only Apple AArch64 is currently supported.
+        "#,
+            &formats.call_indirect,
+        )
+        .operands_in(vec![
+            Operand::new("SIG", &entities.sig_ref),
+            Operand::new("callee", iAddr),
+            Operand::new("args", &entities.varargs),
+        ])
+        .operands_out(vec![Operand::new("rvals", &entities.varargs)])
+        .call(),
+    );
 }

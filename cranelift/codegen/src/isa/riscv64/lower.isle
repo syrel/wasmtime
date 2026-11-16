@@ -3073,7 +3073,7 @@
 
 ;; `avg_round` computes the unsigned average with rounding: a := (x + y + 1) // 2
 ;;
-;; See Section "2–5 Average of Two Integers" of the Hacker's Delight book
+;; See Section "2-5 Average of Two Integers" of the Hacker's Delight book
 ;;
 ;; The floor average of two integers without overflow can be computed as:
 ;;     t = (x & y) + ((x ^ y) >> 1)

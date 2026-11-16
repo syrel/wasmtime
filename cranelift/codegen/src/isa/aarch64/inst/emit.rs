@@ -2,6 +2,7 @@
 
 use cranelift_control::ControlPlane;
 
+use crate::capture::{CaptureLocation, CaptureSite, CaptureValue};
 use crate::ir::{self, types::*};
 use crate::isa::aarch64;
 use crate::isa::aarch64::inst::*;
@@ -3001,6 +3002,73 @@ impl MachInstEmit for Inst {
                 // the worst-case-size check in this case.
                 start_off = sink.cur_offset();
             }
+            &Inst::CaptureCall { ref info } => {
+                let frame = state.frame_layout();
+                let frame_size = frame.active_size() + frame.setup_area_size;
+                let values = info
+                    .values
+                    .iter()
+                    .map(|source| {
+                        let (ty, location) = match *source {
+                            CaptureOperand::Constant { bits, ty } => {
+                                (ty, CaptureLocation::Constant(bits))
+                            }
+                            CaptureOperand::Value { reg, ty } => {
+                                let location = if let Some(slot) = reg.to_spillslot() {
+                                    let offset = u32::try_from(frame.spillslot_offset(slot))
+                                        .unwrap()
+                                        + frame.outgoing_args_size;
+                                    debug_assert!(
+                                        offset >= frame.outgoing_args_size + frame.stackslots_size
+                                    );
+                                    debug_assert!(
+                                        offset + ty.bytes()
+                                            <= frame.outgoing_args_size
+                                                + frame.fixed_frame_storage_size
+                                    );
+                                    CaptureLocation::Stack(offset)
+                                } else {
+                                    let real = reg.to_real_reg().expect("allocated capture source");
+                                    match real.class() {
+                                        RegClass::Int => {
+                                            debug_assert!(
+                                                !matches!(real.hw_enc(), 16..=18 | 29..=31)
+                                            );
+                                            CaptureLocation::IntegerRegister(real.hw_enc())
+                                        }
+                                        RegClass::Float => {
+                                            CaptureLocation::FloatRegister(real.hw_enc())
+                                        }
+                                        RegClass::Vector => {
+                                            unreachable!("unsupported capture class")
+                                        }
+                                    }
+                                };
+                                (ty, location)
+                            }
+                        };
+                        CaptureValue { ty, location }
+                    })
+                    .collect();
+                let call_offset = sink.cur_offset();
+                match &info.call.dest {
+                    CaptureCallTarget::Direct(name) => {
+                        sink.add_reloc(Reloc::Arm64Call, name, 0);
+                        sink.put4(enc_jump26(0b100101, 0));
+                    }
+                    CaptureCallTarget::Indirect(reg) => sink.put4(
+                        0b1101011_0001_11111_000000_00000_00000 | (machreg_to_gpr(*reg) << 5),
+                    ),
+                }
+                sink.add_call_site();
+                sink.push_capture_site(CaptureSite {
+                    signature: info.signature,
+                    call_offset,
+                    return_offset: sink.cur_offset(),
+                    frame_size,
+                    values,
+                });
+            }
             &Inst::CallInd { ref info } => {
                 let user_stack_map = state.take_stack_map();
                 sink.put4(
@@ -3298,34 +3366,6 @@ impl MachInstEmit for Inst {
                     imm12: Imm12::ZERO,
                 };
                 inst.emit(sink, emit_info, state);
-            }
-            &Inst::LoadExtNameFar {
-                rd,
-                ref name,
-                offset,
-            } => {
-                // With absolute offsets we set up a load from a preallocated space, and then jump
-                // over it.
-                //
-                // Emit the following code:
-                //   ldr     rd, #8
-                //   b       #0x10
-                //   <8 byte space>
-
-                let inst = Inst::ULoad64 {
-                    rd,
-                    mem: AMode::Label {
-                        label: MemLabel::PCRel(8),
-                    },
-                    flags: MemFlagsData::trusted(),
-                };
-                inst.emit(sink, emit_info, state);
-                let inst = Inst::Jump {
-                    dest: BranchTarget::ResolvedOffset(12),
-                };
-                inst.emit(sink, emit_info, state);
-                sink.add_reloc(Reloc::Abs8, &**name, offset);
-                sink.put8(0);
             }
             &Inst::LoadAddr { rd, ref mem } => {
                 let mem = mem.clone();

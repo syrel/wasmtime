@@ -192,9 +192,8 @@ impl TargetIsa for AArch64Backend {
             .mode(arch::arm64::ArchMode::Arm)
             .detail(true)
             .build()?;
-        // AArch64 uses inline constants rather than a separate constant pool right now.
-        // Without this option, Capstone will stop disassembling as soon as it sees
-        // an inline constant that is not also a valid instruction. With this option,
+        // Constant islands can appear between instructions. Without this option,
+        // Capstone stops at a constant that is not also a valid instruction. With it,
         // Capstone will print a `.byte` directive with the bytes of the inline constant
         // and continue to the next instruction.
         cs.set_skipdata(true)?;

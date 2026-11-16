@@ -1,8 +1,9 @@
 //! This module defines aarch64-specific machine instruction types.
 
 use crate::binemit::{Addend, CodeOffset, Reloc};
+pub use crate::capture::CaptureOperand;
 use crate::ir::types::{F16, F32, F64, F128, I8, I8X16, I16, I32, I64, I128};
-use crate::ir::{MemFlagsData, Type, types};
+use crate::ir::{ExternalName, MemFlagsData, Type, types};
 use crate::isa::{CallConv, FunctionAlignment};
 use crate::machinst::*;
 use crate::{CodegenError, CodegenResult, settings};
@@ -72,6 +73,26 @@ impl BitOp {
             BitOp::Rev64 => "rev64",
         }
     }
+}
+
+/// A capture target whose symbolic form can use the linker's range veneers.
+#[derive(Clone, Debug)]
+pub enum CaptureCallTarget {
+    /// Symbolic target resolved by an Arm64Call relocation and, if needed, a veneer.
+    Direct(ExternalName),
+    /// Runtime address in an allocated integer register.
+    Indirect(Reg),
+}
+
+/// Capture-specific sources alongside the ordinary physical call/result constraints.
+#[derive(Clone, Debug)]
+pub struct CaptureCallInfo {
+    /// Unique opaque site token within the function.
+    pub signature: crate::ir::SigRef,
+    /// Context in x0, normal call clobbers and at most two result registers.
+    pub call: CallInfo<CaptureCallTarget>,
+    /// Ordered payload sources, never marshalled as ordinary call arguments.
+    pub values: Vec<CaptureOperand>,
 }
 
 /// Additional information for `return_call[_ind]` instructions, left out of
@@ -819,6 +840,26 @@ fn aarch64_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
                 try_call_info.collect_operands(collector);
             }
         }
+        Inst::CaptureCall { info } => {
+            if let CaptureCallTarget::Indirect(reg) = &mut info.call.dest {
+                collector.reg_use(reg);
+            }
+            for arg in &mut info.call.uses {
+                collector.reg_fixed_use(&mut arg.vreg, arg.preg);
+            }
+            for source in &mut info.values {
+                if let CaptureOperand::Value { reg, .. } = source {
+                    collector.any_use(reg);
+                }
+            }
+            for result in &mut info.call.defs {
+                let RetLocation::Reg(reg, _) = result.location else {
+                    unreachable!("validated capture result")
+                };
+                collector.reg_fixed_def(&mut result.vreg, reg);
+            }
+            collector.reg_clobbers(info.call.clobbers);
+        }
         Inst::CallInd { info, .. } => {
             let CallInfo {
                 dest, uses, defs, ..
@@ -881,9 +922,7 @@ fn aarch64_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             collector.reg_early_def(rtmp1);
             collector.reg_early_def(rtmp2);
         }
-        Inst::LoadExtNameGot { rd, .. }
-        | Inst::LoadExtNameNear { rd, .. }
-        | Inst::LoadExtNameFar { rd, .. } => {
+        Inst::LoadExtNameGot { rd, .. } | Inst::LoadExtNameNear { rd, .. } => {
             collector.reg_def(rd);
         }
         Inst::LoadAddr { rd, mem } => {
@@ -965,6 +1004,7 @@ impl MachInst for Inst {
                 info.callee_conv,
                 info.try_call_info.is_some(),
             ),
+            Inst::CaptureCall { info } => (info.call.caller_conv, info.call.callee_conv, false),
             Inst::CallInd { info } => (
                 info.caller_conv,
                 info.callee_conv,
@@ -1010,6 +1050,7 @@ impl MachInst for Inst {
         match self {
             Inst::Call { .. }
             | Inst::CallInd { .. }
+            | Inst::CaptureCall { .. }
             | Inst::ElfTlsGetAddr { .. }
             | Inst::MachOTlsGetAddr { .. } => CallType::Regular,
 
@@ -2611,6 +2652,12 @@ impl Inst {
                     .unwrap_or_default();
                 format!("bl 0{try_call}")
             }
+            &Inst::CaptureCall { ref info } => {
+                format!(
+                    "capture_call {:?}, {:?}, {:?}",
+                    info.signature, info.call.dest, info.values
+                )
+            }
             &Inst::CallInd { ref info } => {
                 let rn = pretty_print_reg(info.dest);
                 let try_call = info
@@ -2801,14 +2848,6 @@ impl Inst {
             } => {
                 let rd = pretty_print_reg(rd.to_reg());
                 format!("load_ext_name_near {rd}, {name:?}+{offset}")
-            }
-            &Inst::LoadExtNameFar {
-                rd,
-                ref name,
-                offset,
-            } => {
-                let rd = pretty_print_reg(rd.to_reg());
-                format!("load_ext_name_far {rd}, {name:?}+{offset}")
             }
             &Inst::LoadAddr { rd, ref mem } => {
                 // TODO: we really should find a better way to avoid duplication of

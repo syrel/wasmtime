@@ -3,6 +3,7 @@
 pub use emit_state::EmitState;
 
 use crate::binemit::{Addend, CodeOffset, Reloc};
+use crate::capture::CaptureOperand;
 use crate::ir::{ExternalName, LibCall, TrapCode, Type, types};
 use crate::isa::x64::abi::X64ABIMachineSpec;
 use crate::isa::x64::inst::regs::pretty_print_reg;
@@ -37,6 +38,17 @@ use args::*;
 // `Inst` is defined inside ISLE as `MInst`. We publicly re-export it here.
 pub use super::lower::isle::generated_code::AtomicRmwSeqOp;
 pub use super::lower::isle::generated_code::MInst as Inst;
+
+/// Capture-specific sources alongside the physical context and result constraints.
+#[derive(Clone, Debug)]
+pub struct CaptureCallInfo {
+    /// Unique opaque site token within the function.
+    pub signature: crate::ir::SigRef,
+    /// Context in RDI (System V) or RCX (Windows), call clobbers and up to two results.
+    pub call: CallInfo<Reg>,
+    /// Ordered payload sources, never ordinary call arguments.
+    pub values: Vec<CaptureOperand>,
+}
 
 /// Out-of-line data for return-calls, to keep the size of `Inst` down.
 #[derive(Clone, Debug)]
@@ -77,6 +89,7 @@ impl Inst {
             Inst::AtomicRmwSeq { .. }
             | Inst::CallKnown { .. }
             | Inst::CallUnknown { .. }
+            | Inst::CaptureCall { .. }
             | Inst::ReturnCallKnown { .. }
             | Inst::ReturnCallUnknown { .. }
             | Inst::CheckedSRemSeq { .. }
@@ -600,6 +613,13 @@ impl PrettyPrint for Inst {
                 format!("{op} *{dest}{try_call}")
             }
 
+            Inst::CaptureCall { info } => {
+                format!(
+                    "capture_call {:?}, {:?}, {:?}",
+                    info.signature, info.call.dest, info.values
+                )
+            }
+
             Inst::ReturnCallKnown { info } => {
                 let ReturnCallInfo {
                     uses,
@@ -996,6 +1016,24 @@ fn x64_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             }
         }
 
+        Inst::CaptureCall { info } => {
+            collector.reg_use(&mut info.call.dest);
+            for arg in &mut info.call.uses {
+                collector.reg_fixed_use(&mut arg.vreg, arg.preg);
+            }
+            for source in &mut info.values {
+                if let CaptureOperand::Value { reg, .. } = source {
+                    collector.any_use(reg);
+                }
+            }
+            for result in &mut info.call.defs {
+                let RetLocation::Reg(reg, _) = result.location else {
+                    unreachable!("validated capture result")
+                };
+                collector.reg_fixed_def(&mut result.vreg, reg);
+            }
+            collector.reg_clobbers(info.call.clobbers);
+        }
         Inst::CallUnknown { info } => {
             let CallInfo {
                 uses,
@@ -1315,6 +1353,7 @@ impl MachInst for Inst {
         match self {
             Inst::CallKnown { .. }
             | Inst::CallUnknown { .. }
+            | Inst::CaptureCall { .. }
             | Inst::ElfTlsGetAddr { .. }
             | Inst::MachOTlsGetAddr { .. } => CallType::Regular,
 
