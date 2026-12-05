@@ -1,11 +1,14 @@
 use std::io;
 use std::mem;
 use std::ptr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cranelift_module::{ModuleError, ModuleResult};
 use memmap2::MmapMut;
 
 use super::{BranchProtection, JITMemoryKind, JITMemoryProvider};
+
+static MAPPED_BYTES: AtomicUsize = AtomicUsize::new(0);
 
 /// A simple struct consisting of a pointer and length.
 struct PtrLen {
@@ -29,6 +32,7 @@ impl PtrLen {
     fn with_size(size: usize) -> io::Result<Self> {
         let alloc_size = region::page::ceil(size as *const ()) as usize;
         MmapMut::map_anon(alloc_size).map(|mut mmap| {
+            MAPPED_BYTES.fetch_add(alloc_size, Ordering::Relaxed);
             // The order here is important; we assign the pointer first to get
             // around compile time borrow errors.
             Self {
@@ -37,6 +41,14 @@ impl PtrLen {
                 len: alloc_size,
             }
         })
+    }
+}
+
+impl Drop for PtrLen {
+    fn drop(&mut self) {
+        if self.map.is_some() {
+            MAPPED_BYTES.fetch_sub(self.len, Ordering::Relaxed);
+        }
     }
 }
 
@@ -165,6 +177,15 @@ pub struct SystemMemoryProvider {
 }
 
 impl SystemMemoryProvider {
+    /// Current process-wide bytes mapped by system JIT memory providers.
+    ///
+    /// Includes executable, read-only and writable mappings, rounded to OS pages.
+    /// This is mapped storage, not resident memory. Intentionally leaked mappings
+    /// remain counted. The observation does not lock or walk providers.
+    pub fn mapped_bytes() -> usize {
+        MAPPED_BYTES.load(Ordering::Relaxed)
+    }
+
     /// Create a new memory handle with the given branch protection.
     pub fn new() -> Self {
         Self {
