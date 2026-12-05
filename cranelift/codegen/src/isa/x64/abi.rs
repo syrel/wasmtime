@@ -642,7 +642,10 @@ impl ABIMachineSpec for X64ABIMachineSpec {
         let probe_count = frame_size / guard_size;
         if probe_count == 0 {
             // No probe necessary
-        } else if probe_count <= PROBE_MAX_UNROLL {
+        } else if probe_count <= PROBE_MAX_UNROLL || call_conv == CallConv::PreserveAll {
+            // The loop borrows r11 before callee saves. A preserving entry has
+            // no disposable GPR here, including when it has no return value.
+            // Unrolled probes use only RSP and introduce no temporary save/CFI.
             Self::gen_probestack_unroll(insts, guard_size, probe_count)
         } else {
             Self::gen_probestack_loop(insts, call_conv, frame_size, guard_size)
@@ -1350,4 +1353,35 @@ const fn create_reg_env_systemv(enable_pinned_reg: bool) -> MachineEnv {
     }
 
     env
+}
+
+#[cfg(test)]
+mod preserving_probe_tests {
+    use super::*;
+
+    #[test]
+    fn preserving_probes_do_not_borrow_a_live_integer_register() {
+        for pages in [1, 4, 5, 24] {
+            let mut preserving = SmallInstVec::new();
+            X64ABIMachineSpec::gen_inline_probestack(
+                &mut preserving,
+                CallConv::PreserveAll,
+                pages * 4096,
+                4096,
+            );
+            assert!(
+                preserving
+                    .iter()
+                    .all(|inst| !matches!(inst, Inst::StackProbeLoop { .. })),
+                "preserving prologue borrows r11 before it is saved"
+            );
+        }
+        let mut ordinary = SmallInstVec::new();
+        X64ABIMachineSpec::gen_inline_probestack(&mut ordinary, CallConv::SystemV, 24 * 4096, 4096);
+        assert!(
+            ordinary
+                .iter()
+                .any(|inst| matches!(inst, Inst::StackProbeLoop { .. }))
+        );
+    }
 }
