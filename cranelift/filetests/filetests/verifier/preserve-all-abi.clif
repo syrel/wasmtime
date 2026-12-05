@@ -1,12 +1,12 @@
 test verifier
 
-function %f0(i8) -> i8, i8, i8, i8, i8, i8, i8, i8, i8, i8, i8, i8, i8, i8, i8 preserve_all { ; error: Signature with `preserve_all` ABI cannot have return values
+function %f0(i8) -> i8, i8, i8, i8, i8, i8, i8, i8, i8, i8, i8, i8, i8, i8, i8 preserve_all { ; error: Returning `preserve_all` requires ARM64/x64, up to six normal i64 inputs and one normal i64 result
 block0(v0: i8):
     return v0, v0, v0, v0, v0, v0, v0, v0, v0, v0, v0, v0, v0, v0, v0
 }
 
 function %f1(i64) {
-    sig0 = () -> i8, i8, i8, i8 preserve_all ; error: Signature with `preserve_all` ABI cannot have return values
+    sig0 = () -> i8, i8, i8, i8 preserve_all ; error: Returning `preserve_all` requires ARM64/x64, up to six normal i64 inputs and one normal i64 result
 
 block0(v0: i64):
     v1, v2, v3, v4 = call_indirect sig0, v0()
@@ -14,9 +14,20 @@ block0(v0: i64):
 }
 
 function %f2() {
-    fn0 = %g() -> i8, i8, i8, i8 preserve_all ; error: Signature with `preserve_all` ABI cannot have return values
+    fn0 = %g() -> i8, i8, i8, i8 preserve_all ; error: Returning `preserve_all` requires ARM64/x64, up to six normal i64 inputs and one normal i64 result
 
 block0():
     v1, v2, v3, v4 = call fn0()
     return
+}
+
+function %word(i64) -> i64 preserve_all {
+block0(v0: i64):
+    return v0
+}
+
+function %wrong_float(f64) -> i64 preserve_all { ; error: Returning `preserve_all` requires ARM64/x64, up to six normal i64 inputs and one normal i64 result
+block0(v0: f64):
+    v1 = iconst.i64 0
+    return v1
 }

@@ -913,7 +913,7 @@ impl ABIMachineSpec for X64ABIMachineSpec {
     fn compute_frame_layout(
         call_conv: CallConv,
         flags: &settings::Flags,
-        _sig: &Signature,
+        sig: &Signature,
         regs: &[Writable<RealReg>],
         function_calls: FunctionCalls,
         incoming_args_size: u32,
@@ -939,7 +939,16 @@ impl ABIMachineSpec for X64ABIMachineSpec {
                 .filter(|r| is_callee_save_fastcall(r.to_reg(), flags.enable_pinned_reg()))
                 .collect(),
             // The `preserve_all` calling convention makes every reg a callee-save reg.
-            CallConv::PreserveAll => regs.iter().cloned().collect(),
+            CallConv::PreserveAll => regs
+                .iter()
+                .cloned()
+                .filter(|r| {
+                    // The verifier admits only one i64 result, in RAX.
+                    sig.returns.is_empty()
+                        || r.to_reg().class() != RegClass::Int
+                        || r.to_reg().hw_enc() != 0
+                })
+                .collect(),
             CallConv::Probestack => todo!("probestack?"),
             CallConv::AppleAarch64 => unreachable!(),
         };

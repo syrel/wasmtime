@@ -219,3 +219,66 @@ fn empty_data_object() {
     data.define(Box::new([]));
     module.define_data(data_id, &data).unwrap();
 }
+
+#[test]
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+fn preserving_word_result_survives_nested_calls() {
+    let mut module = JITModule::new(JITBuilder::with_isa(
+        isa().unwrap(),
+        default_libcall_names(),
+    ));
+    let mut signature = Signature::new(CallConv::PreserveAll);
+    signature.params = vec![AbiParam::new(types::I64); 6];
+    signature.returns.push(AbiParam::new(types::I64));
+    let leaf = module
+        .declare_function("leaf", Linkage::Local, &signature)
+        .unwrap();
+    let nested = module
+        .declare_function("nested", Linkage::Local, &signature)
+        .unwrap();
+    let mut caller_signature = module.make_signature();
+    caller_signature.params = signature.params.clone();
+    caller_signature.returns = signature.returns.clone();
+    let caller = module
+        .declare_function("caller", Linkage::Local, &caller_signature)
+        .unwrap();
+    for (id, signature, callee) in [
+        (leaf, signature.clone(), None),
+        (nested, signature, Some(leaf)),
+        (caller, caller_signature, Some(nested)),
+    ] {
+        let mut context = module.make_context();
+        context.func.signature = signature;
+        let imported = callee.map(|id| module.declare_func_in_func(id, &mut context.func));
+        let mut builder_context = FunctionBuilderContext::new();
+        let mut builder = FunctionBuilder::new(&mut context.func, &mut builder_context);
+        let entry = builder.create_block();
+        builder.append_block_params_for_function_params(entry);
+        builder.switch_to_block(entry);
+        let inputs = builder.block_params(entry).to_vec();
+        let mut result = if let Some(imported) = imported {
+            let call = builder.ins().call(imported, &inputs);
+            builder.inst_results(call)[0]
+        } else {
+            builder.ins().iconst(types::I64, 0x1234_5678_9abc_def0)
+        };
+        for input in inputs {
+            result = builder.ins().iadd(result, input);
+        }
+        builder.ins().return_(&[result]);
+        builder.seal_all_blocks();
+        builder.finalize(module.target_config());
+        module.define_function(id, &mut context).unwrap();
+    }
+    module.finalize_definitions().unwrap();
+    let call: unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64 =
+        unsafe { std::mem::transmute(module.get_finalized_function(caller)) };
+    assert_eq!(
+        unsafe { call(1, 2, 4, 8, 16, 32) },
+        0x1234_5678_9abc_def0 + 3 * 63
+    );
+    assert_eq!(
+        unsafe { call(u64::MAX, 0, 0, 0, 0, 0) },
+        0x1234_5678_9abc_def0 - 3
+    );
+}

@@ -1387,7 +1387,9 @@ fn is_reg_saved_in_prologue(
     r: RealReg,
 ) -> bool {
     if call_conv == isa::CallConv::PreserveAll {
-        return true;
+        // A verified returning fragment owns x0 as its sole result. Restoring
+        // the incoming x0 here would overwrite that result in the epilogue.
+        return sig.returns.is_empty() || r.class() != RegClass::Int || r.hw_enc() != 0;
     }
 
     // FIXME: We need to inspect whether a function is returning Z or P regs too.

@@ -52,9 +52,12 @@ pub enum CallConv {
     /// while affecting surrounding instructions' register allocation
     /// as little as possible.
     ///
-    /// The ABI is based on the native register-argument ABI on each
-    /// respective platform. It does not support tail-calls. It also
-    /// does not support return values.
+    /// The register order is the platform's native argument order, except
+    /// x64 always uses System V, including on Windows. No tail-calls. ARM64 and x64
+    /// additionally admit up to six normal i64 inputs and one normal i64
+    /// result. That fixed output register is defined by the call; every other
+    /// integer and full vector register remains preserved. The returning form
+    /// is intended for generated native fragments, not ordinary C functions.
     PreserveAll,
 }
 

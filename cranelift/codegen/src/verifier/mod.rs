@@ -2079,10 +2079,28 @@ impl<'a> Verifier<'a> {
         match sig.call_conv {
             CallConv::PreserveAll => {
                 if !sig.returns.is_empty() {
-                    errors.fatal((
-                        entity,
-                        "Signature with `preserve_all` ABI cannot have return values".to_string(),
-                    ))?;
+                    // A returning native fragment defines one fixed output register;
+                    // all other integer and full vector registers remain preserved.
+                    let word = |arg: &crate::ir::AbiParam| {
+                        arg.value_type == crate::ir::types::I64
+                            && arg.purpose == crate::ir::ArgumentPurpose::Normal
+                    };
+                    let supported = self.isa.is_none_or(|isa| {
+                        matches!(
+                            isa.triple().architecture,
+                            target_lexicon::Architecture::Aarch64(_)
+                                | target_lexicon::Architecture::X86_64
+                        )
+                    });
+                    if !supported
+                        || sig.returns.len() != 1
+                        || !word(&sig.returns[0])
+                        || sig.params.len() > 6
+                        || !sig.params.iter().all(word)
+                    {
+                        errors.fatal((entity,
+                            "Returning `preserve_all` requires ARM64/x64, up to six normal i64 inputs and one normal i64 result".to_string()))?;
+                    }
                 }
             }
             _ => {}
@@ -2181,6 +2199,34 @@ mod tests {
 
         assert_eq!(verifier.run(&mut errors), Ok(()));
         assert!(errors.0.is_empty());
+    }
+
+    #[test]
+    fn preserving_word_signature_limits() {
+        let func = Function::new();
+        let flags = settings::Flags::new(settings::builder());
+        let verifier = Verifier::new(&func, (&flags).into());
+        for (arguments, result, count, valid) in [
+            (vec![], types::I64, 1, true),
+            (vec![AbiParam::new(types::I64); 6], types::I64, 1, true),
+            (vec![AbiParam::new(types::I64); 7], types::I64, 1, false),
+            (vec![AbiParam::new(types::F64)], types::I64, 1, false),
+            (vec![], types::F64, 1, false),
+            (vec![], types::I64, 2, false),
+            (vec![], types::I64, 0, true),
+        ] {
+            let mut sig = crate::ir::Signature::new(crate::isa::CallConv::PreserveAll);
+            sig.params = arguments;
+            sig.returns = vec![AbiParam::new(result); count];
+            let mut errors = VerifierErrors::default();
+            assert_eq!(
+                verifier
+                    .verify_signature(&sig, super::AnyEntity::Function, &mut errors)
+                    .is_ok(),
+                valid
+            );
+            assert_eq!(errors.is_empty(), valid);
+        }
     }
 
     #[test]
