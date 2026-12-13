@@ -57,6 +57,11 @@ where
         add_ret_area_ptr: bool,
         mut args: ArgsAccumulator,
     ) -> CodegenResult<(u32, Option<usize>)> {
+        if call_conv == isa::CallConv::MoltalkUnit {
+            return Err(crate::CodegenError::Unsupported(
+                "the `moltalk_unit` calling convention is on aarch64 only".into(),
+            ));
+        }
         // NB: make sure this method stays in sync with
         // `cranelift_pulley::interp::Vm::call`.
         //
@@ -578,7 +583,8 @@ where
             | isa::CallConv::WindowsFastcall
             | isa::CallConv::AppleAarch64
             | isa::CallConv::Probestack
-            | isa::CallConv::Winch => &[],
+            | isa::CallConv::Winch
+            | isa::CallConv::MoltalkUnit => &[],
         }
     }
 }

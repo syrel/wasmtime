@@ -48,3 +48,15 @@ function %test_8(i32) -> i32 tail {
     block0(v0: i32):
         return_call fn0() ; error: mismatched argument count for `return_call fn0()`: got 0, expected 1
 }
+
+function %test_moltalk_unit(i32) -> i32 moltalk_unit { ; Ok
+    fn0 = %wow(i32) -> i32 moltalk_unit
+    block0(v0: i32):
+        return_call fn0(v0)
+}
+
+function %test_moltalk_unit_to_tail(i32) -> i32 moltalk_unit {
+    fn0 = %wow(i32) -> i32 tail
+    block0(v0: i32):
+        return_call fn0(v0) ; error: callee's calling convention must match caller
+}

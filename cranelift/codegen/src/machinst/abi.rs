@@ -1225,7 +1225,8 @@ impl<M: ABIMachineSpec> Callee<M> {
                 || call_conv == isa::CallConv::WindowsFastcall
                 || call_conv == isa::CallConv::AppleAarch64
                 || call_conv == isa::CallConv::Winch
-                || call_conv == isa::CallConv::PreserveAll,
+                || call_conv == isa::CallConv::PreserveAll
+                || call_conv == isa::CallConv::MoltalkUnit,
             "Unsupported calling convention: {call_conv:?}"
         );
 
@@ -1523,7 +1524,18 @@ impl<M: ABIMachineSpec> Callee<M> {
     /// Accumulate the incoming argument area size requirements for a tail call,
     /// as it could be larger than the incoming arguments of the function
     /// currently being compiled.
+    ///
+    /// Where the caller frees the stack arguments the area is the caller's
+    /// and cannot change: a tail call reuses all of it or none of it.
     pub fn accumulate_tail_args_size(&mut self, size: u32) {
+        if !self.call_conv.callee_pops_stack_arguments() {
+            debug_assert!(
+                size == 0 || size == self.tail_args_size,
+                "a tail call hands {size} bytes of stack arguments where the function took {}",
+                self.tail_args_size
+            );
+            return;
+        }
         if size > self.tail_args_size {
             self.tail_args_size = size;
         }
@@ -1816,10 +1828,9 @@ impl<M: ABIMachineSpec> Callee<M> {
         let word_bits = M::word_bits() as usize;
 
         if is_tail_call {
-            debug_assert_eq!(
-                self.call_conv,
-                isa::CallConv::Tail,
-                "Can only do `return_call`s from within a `tail` calling convention function"
+            debug_assert!(
+                self.call_conv.supports_tail_calls(),
+                "Can only do `return_call`s from within a function of a convention with tail calls"
             );
         }
 
@@ -2131,7 +2142,7 @@ impl<M: ABIMachineSpec> Callee<M> {
         // after the register allocator has run and thus cannot have register allocator-inserted
         // references to SP offsets.)
 
-        let callee_pop_size = if callee_conv == isa::CallConv::Tail {
+        let callee_pop_size = if callee_conv.callee_pops_stack_arguments() {
             // The tail calling convention has callees pop stack arguments.
             stack_arg_space
         } else {

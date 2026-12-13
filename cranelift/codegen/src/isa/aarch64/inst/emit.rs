@@ -3699,7 +3699,7 @@ fn emit_return_call_common_sequence<T>(
     info: &ReturnCallInfo<T>,
 ) {
     for inst in AArch64MachineDeps::gen_clobber_restore(
-        CallConv::Tail,
+        info.call_conv,
         &emit_info.flags,
         state.frame_layout(),
     ) {
@@ -3729,7 +3729,8 @@ fn emit_return_call_common_sequence<T>(
 
     // Adjust SP to account for the possible over-allocation in the prologue.
     let incoming_args_diff = state.frame_layout().tail_args_size - info.new_stack_arg_size;
-    if incoming_args_diff > 0 {
+    // Where the caller frees the stack arguments, the area stays.
+    if incoming_args_diff > 0 && info.call_conv.callee_pops_stack_arguments() {
         for inst in
             AArch64MachineDeps::gen_sp_reg_adjust(i32::try_from(incoming_args_diff).unwrap())
         {

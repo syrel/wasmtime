@@ -239,9 +239,9 @@ impl ABIMachineSpec for AArch64MachineDeps {
 
             if let ir::ArgumentPurpose::StructReturn = param.purpose {
                 assert!(
-                    call_conv != isa::CallConv::Tail,
-                    "support for StructReturn parameters is not implemented for the `tail` \
-                    calling convention yet",
+                    !call_conv.supports_tail_calls(),
+                    "support for StructReturn parameters is not implemented for a \
+                    calling convention with tail calls yet",
                 );
             }
 
@@ -713,7 +713,7 @@ impl ABIMachineSpec for AArch64MachineDeps {
             });
         }
 
-        if call_conv == isa::CallConv::Tail && frame_layout.tail_args_size > 0 {
+        if call_conv.callee_pops_stack_arguments() && frame_layout.tail_args_size > 0 {
             insts.extend(Self::gen_sp_reg_adjust(
                 frame_layout.tail_args_size.try_into().unwrap(),
             ));
@@ -1363,12 +1363,12 @@ impl AArch64MachineDeps {
             // the return address is decrypted.
             Some(if isa_flags.sign_return_address_with_bkey() {
                 match call_conv {
-                    isa::CallConv::Tail => APIKey::BZ,
+                    isa::CallConv::Tail | isa::CallConv::MoltalkUnit => APIKey::BZ,
                     _ => APIKey::BSP,
                 }
             } else {
                 match call_conv {
-                    isa::CallConv::Tail => APIKey::AZ,
+                    isa::CallConv::Tail | isa::CallConv::MoltalkUnit => APIKey::AZ,
                     _ => APIKey::ASP,
                 }
             })

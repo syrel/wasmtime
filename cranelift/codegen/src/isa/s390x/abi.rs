@@ -307,6 +307,11 @@ impl ABIMachineSpec for S390xMachineDeps {
         add_ret_area_ptr: bool,
         mut args: ArgsAccumulator,
     ) -> CodegenResult<(u32, Option<usize>)> {
+        if call_conv == isa::CallConv::MoltalkUnit {
+            return Err(crate::CodegenError::Unsupported(
+                "the `moltalk_unit` calling convention is on aarch64 only".into(),
+            ));
+        }
         assert_ne!(
             call_conv,
             isa::CallConv::Winch,

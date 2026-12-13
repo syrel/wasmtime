@@ -1,0 +1,107 @@
+test run
+
+set preserve_frame_pointers=true
+
+target aarch64
+target aarch64 sign_return_address
+target aarch64 has_pauth sign_return_address
+
+;;;; Words in registers and on the stack arrive in order ;;;;;;;;;;;;;;;;;;;;;;;
+
+function %fold(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 moltalk_unit {
+block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v8: i64, v9: i64, v10: i64):
+    v99 = iconst.i64 3
+    v11 = imul v1, v99
+    v12 = iadd v11, v2
+    v13 = imul v12, v99
+    v14 = iadd v13, v3
+    v15 = imul v14, v99
+    v16 = iadd v15, v4
+    v17 = imul v16, v99
+    v18 = iadd v17, v5
+    v19 = imul v18, v99
+    v20 = iadd v19, v6
+    v21 = imul v20, v99
+    v22 = iadd v21, v7
+    v23 = imul v22, v99
+    v24 = iadd v23, v8
+    v25 = imul v24, v99
+    v26 = iadd v25, v9
+    v27 = imul v26, v99
+    v28 = iadd v27, v10
+    return v28
+}
+; run: %fold(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10) == 44281
+
+;;;; The caller frees the stack words: three calls in a row ;;;;;;;;;;;;;;;;;;;;
+
+function %calls(i64) -> i64 moltalk_unit {
+    fn0 = %fold(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 moltalk_unit
+
+block0(v0: i64):
+    v1 = iconst.i64 1
+    v2 = call fn0(v0, v1, v1, v1, v1, v1, v1, v1, v1, v1, v0)
+    v3 = call fn0(v0, v1, v1, v1, v1, v1, v1, v1, v1, v2, v0)
+    v4 = call fn0(v0, v1, v1, v1, v1, v1, v1, v1, v1, v3, v0)
+    return v4
+}
+; run: %calls(5) == 383852
+
+;;;; A jump hands the stack words turned around ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+function %turns(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 moltalk_unit {
+    fn0 = %fold(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 moltalk_unit
+
+block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v8: i64, v9: i64, v10: i64):
+    return_call fn0(v0, v10, v9, v8, v7, v6, v5, v4, v3, v2, v1)
+}
+; run: %turns(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10) == 280483
+
+;;;; A function that was jumped to returns to the first caller ;;;;;;;;;;;;;;;;;
+
+function %calls_turns(i64) -> i64 moltalk_unit {
+    fn0 = %turns(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 moltalk_unit
+
+block0(v0: i64):
+    v1 = iconst.i64 1
+    v2 = call fn0(v0, v1, v1, v1, v1, v1, v1, v1, v1, v1, v0)
+    v3 = call fn0(v0, v2, v1, v1, v1, v1, v1, v1, v1, v1, v0)
+    v4 = iadd v2, v3
+    return v4
+}
+; run: %calls_turns(5) == 324767
+
+;;;; A jump from stack words to none ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+function %adds(i64, i64) -> i64 moltalk_unit {
+block0(v0: i64, v1: i64):
+    v2 = iadd v0, v1
+    return v2
+}
+
+function %drops(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 moltalk_unit {
+    fn0 = %adds(i64, i64) -> i64 moltalk_unit
+
+block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v8: i64, v9: i64, v10: i64):
+    return_call fn0(v9, v10)
+}
+; run: %drops(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10) == 19
+
+;;;; A loop of jumps does not grow the stack ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+function %counts(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 moltalk_unit {
+    fn0 = %counts(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 moltalk_unit
+
+block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v8: i64, v9: i64):
+    brif v0, block1, block2
+
+block1:
+    v12 = iconst.i64 -1
+    v10 = iadd v0, v12
+    v11 = iadd v9, v8
+    return_call fn0(v10, v1, v2, v3, v4, v5, v6, v7, v8, v11)
+
+block2:
+    return v9
+}
+; run: %counts(1000000, 0, 0, 0, 0, 0, 0, 0, 3, 0) == 3000000

@@ -59,9 +59,21 @@ pub enum CallConv {
     /// integer and full vector register remains preserved. The returning form
     /// is intended for generated native fragments, not ordinary C functions.
     PreserveAll,
+    /// The convention between units of Moltalk code. It supports tail
+    /// calls. Its integer parameters are the first eight argument
+    /// registers of the platform and its results the first two, with
+    /// no register kept back. The caller frees the stack arguments, so
+    /// a tail call hands the stack arguments that its function took,
+    /// or none. Only AArch64 has it.
+    MoltalkUnit,
 }
 
 impl CallConv {
+    /// Does the callee free the stack arguments of a call?
+    pub fn callee_pops_stack_arguments(&self) -> bool {
+        matches!(self, CallConv::Tail)
+    }
+
     /// Return the default calling convention for the given target triple.
     pub fn triple_default(triple: &Triple) -> Self {
         match triple.default_calling_convention() {
@@ -90,7 +102,7 @@ impl CallConv {
     /// Does this calling convention support tail calls?
     pub fn supports_tail_calls(&self) -> bool {
         match self {
-            CallConv::Tail => true,
+            CallConv::Tail | CallConv::MoltalkUnit => true,
             _ => false,
         }
     }
@@ -143,6 +155,7 @@ impl fmt::Display for CallConv {
             Self::Probestack => "probestack",
             Self::Winch => "winch",
             Self::PreserveAll => "preserve_all",
+            Self::MoltalkUnit => "moltalk_unit",
         })
     }
 }
@@ -159,6 +172,7 @@ impl str::FromStr for CallConv {
             "probestack" => Ok(Self::Probestack),
             "winch" => Ok(Self::Winch),
             "preserve_all" => Ok(Self::PreserveAll),
+            "moltalk_unit" => Ok(Self::MoltalkUnit),
             _ => Err(()),
         }
     }

@@ -98,6 +98,11 @@ impl ABIMachineSpec for X64ABIMachineSpec {
         add_ret_area_ptr: bool,
         mut args: ArgsAccumulator,
     ) -> CodegenResult<(u32, Option<usize>)> {
+        if call_conv == CallConv::MoltalkUnit {
+            return Err(crate::CodegenError::Unsupported(
+                "the `moltalk_unit` calling convention is on aarch64 only".into(),
+            ));
+        }
         let is_fastcall = call_conv == CallConv::WindowsFastcall;
         let is_tail = call_conv == CallConv::Tail;
 
@@ -953,7 +958,7 @@ impl ABIMachineSpec for X64ABIMachineSpec {
                 })
                 .collect(),
             CallConv::Probestack => todo!("probestack?"),
-            CallConv::AppleAarch64 => unreachable!(),
+            CallConv::AppleAarch64 | CallConv::MoltalkUnit => unreachable!(),
         };
         // Sort registers for deterministic code output. We can do an unstable sort because the
         // registers will be unique (there are no dups).
@@ -1109,7 +1114,7 @@ fn get_intreg_for_retval(
 
         CallConv::Winch => is_last.then(|| regs::rax()),
         CallConv::Probestack => todo!(),
-        CallConv::AppleAarch64 => unreachable!(),
+        CallConv::AppleAarch64 | CallConv::MoltalkUnit => unreachable!(),
     }
 }
 
@@ -1137,7 +1142,7 @@ fn get_fltreg_for_retval(call_conv: CallConv, fltreg_idx: usize, is_last: bool) 
         },
         CallConv::Winch => is_last.then(|| regs::xmm0()),
         CallConv::Probestack => todo!(),
-        CallConv::AppleAarch64 => unreachable!(),
+        CallConv::AppleAarch64 | CallConv::MoltalkUnit => unreachable!(),
     }
 }
 

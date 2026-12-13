@@ -396,6 +396,7 @@ mod tests {
         for &cc in &[
             CallConv::Fast,
             CallConv::PreserveAll,
+            CallConv::MoltalkUnit,
             CallConv::Tail,
             CallConv::SystemV,
             CallConv::WindowsFastcall,

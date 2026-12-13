@@ -13,7 +13,6 @@ use super::{
     writable_link_reg, writable_zero_reg, zero_reg,
 };
 use crate::ir::{ArgumentExtension, condcodes};
-use crate::isa;
 use crate::isa::aarch64::AArch64Backend;
 use crate::isa::aarch64::inst::{FPULeftShiftImm, FPURightShiftImm, ReturnCallInfo};
 use crate::machinst::isle::*;
@@ -129,10 +128,11 @@ impl Context for IsleContext<'_, '_, MInst, AArch64Backend> {
             .abi_mut()
             .accumulate_tail_args_size(new_stack_arg_size);
 
-        let key =
-            AArch64MachineDeps::select_api_key(&self.backend.isa_flags, isa::CallConv::Tail, true);
+        let call_conv = self.lower_ctx.sigs()[sig].call_conv();
+        let key = AArch64MachineDeps::select_api_key(&self.backend.isa_flags, call_conv, true);
 
         Box::new(ReturnCallInfo {
+            call_conv,
             dest,
             uses,
             key,
@@ -152,10 +152,11 @@ impl Context for IsleContext<'_, '_, MInst, AArch64Backend> {
             .abi_mut()
             .accumulate_tail_args_size(new_stack_arg_size);
 
-        let key =
-            AArch64MachineDeps::select_api_key(&self.backend.isa_flags, isa::CallConv::Tail, true);
+        let call_conv = self.lower_ctx.sigs()[sig].call_conv();
+        let key = AArch64MachineDeps::select_api_key(&self.backend.isa_flags, call_conv, true);
 
         Box::new(ReturnCallInfo {
+            call_conv,
             dest,
             uses,
             key,

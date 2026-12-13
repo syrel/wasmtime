@@ -1,0 +1,8 @@
+test compile expect-fail
+target riscv64
+
+;; The convention between units of Moltalk code is on aarch64 only.
+function %f(i64) -> i64 moltalk_unit {
+block0(v0: i64):
+    return v0
+}

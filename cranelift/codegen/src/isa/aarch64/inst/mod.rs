@@ -99,6 +99,9 @@ pub struct CaptureCallInfo {
 /// line to lower the size of the `Inst` enum.
 #[derive(Clone, Debug)]
 pub struct ReturnCallInfo<T> {
+    /// The convention of the function that makes the call, which is
+    /// the one of its callee.
+    pub call_conv: CallConv,
     /// Where this call is going to
     pub dest: T,
     /// Arguments to the call instruction.
@@ -889,7 +892,12 @@ fn aarch64_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             // This shouldn't be a fixed register constraint, but it's not clear how to pick a
             // register that won't be clobbered by the callee-save restore code emitted with a
             // return_call_indirect.
-            collector.reg_fixed_use(&mut info.dest, xreg(1));
+            let callee = match info.call_conv {
+                // No parameter, and no register that a callee saves.
+                CallConv::MoltalkUnit => xreg(15),
+                _ => xreg(1),
+            };
+            collector.reg_fixed_use(&mut info.dest, callee);
             for CallArgPair { vreg, preg } in &mut info.uses {
                 collector.reg_fixed_use(vreg, *preg);
             }

@@ -91,6 +91,11 @@ impl ABIMachineSpec for Riscv64MachineDeps {
         add_ret_area_ptr: bool,
         mut args: ArgsAccumulator,
     ) -> CodegenResult<(u32, Option<usize>)> {
+        if call_conv == isa::CallConv::MoltalkUnit {
+            return Err(crate::CodegenError::Unsupported(
+                "the `moltalk_unit` calling convention is on aarch64 only".into(),
+            ));
+        }
         // This implements the LP64D RISC-V ABI.
 
         assert_ne!(
