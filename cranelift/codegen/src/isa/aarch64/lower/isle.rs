@@ -435,6 +435,14 @@ impl Context for IsleContext<'_, '_, MInst, AArch64Backend> {
         writable_link_reg()
     }
 
+    fn pinned_reg_in_place(&mut self, val: Value) -> Option<Value> {
+        self.lower_ctx.pinned_reg_read_in_place(val).then_some(val)
+    }
+
+    fn writable_pinned_reg(&mut self) -> WritableReg {
+        Writable::from_reg(super::regs::pinned_reg())
+    }
+
     fn extended_value_from_value(&mut self, val: Value) -> Option<ExtendedValue> {
         let (val, extend) = super::get_as_extended_value(self.lower_ctx, val)?;
         Some(ExtendedValue { val, extend })

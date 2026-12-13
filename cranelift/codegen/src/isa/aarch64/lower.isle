@@ -2668,6 +2668,14 @@
       (side_effect
        (aarch64_store64 (amode $I64 address offset) flags value)))
 
+;; The value stored is a read of the pinned register, and the register
+;; still holds that value here: the store reads the register itself.
+(rule 1 (lower
+       (store (little_or_native_endian flags) value @ (get_pinned_reg $I64) address offset))
+      (if-let _ (pinned_reg_in_place value))
+      (side_effect
+       (aarch64_store64 (amode $I64 address offset) flags (preg_to_reg (preg_pinned)))))
+
 (rule (lower
        (istore8 (little_or_native_endian flags) value address offset))
       (side_effect
@@ -2721,6 +2729,29 @@
 
 (rule (lower (set_pinned_reg val))
       (side_effect (write_pinned_reg val)))
+
+;; The pinned register gets its own value moved by an immediate: one
+;; instruction on the register.
+(rule 1 (lower (set_pinned_reg (iadd $I64 x @ (get_pinned_reg _) (imm12_from_value k))))
+      (if-let _ (pinned_reg_in_place x))
+      (side_effect (move_pinned_reg (ALUOp.Add) k)))
+(rule 2 (lower (set_pinned_reg (iadd $I64 x @ (get_pinned_reg _) y)))
+      (if-let _ (pinned_reg_in_place x))
+      (if-let k (imm12_from_negated_value y))
+      (side_effect (move_pinned_reg (ALUOp.Sub) k)))
+(rule 3 (lower (set_pinned_reg (isub $I64 x @ (get_pinned_reg _) (imm12_from_value k))))
+      (if-let _ (pinned_reg_in_place x))
+      (side_effect (move_pinned_reg (ALUOp.Sub) k)))
+(rule 4 (lower (set_pinned_reg (isub $I64 x @ (get_pinned_reg _) y)))
+      (if-let _ (pinned_reg_in_place x))
+      (if-let k (imm12_from_negated_value y))
+      (side_effect (move_pinned_reg (ALUOp.Add) k)))
+
+;; A mask of the pinned register reads the register itself.
+(rule 6 (lower (band $I64 x @ (get_pinned_reg _) (iconst _ k)))
+      (if-let _ (pinned_reg_in_place x))
+      (if-let imm (imm_logic_from_imm64 $I64 k))
+      (and_imm $I64 (preg_to_reg (preg_pinned)) imm))
 
 ;;; Rules for `bitcast` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

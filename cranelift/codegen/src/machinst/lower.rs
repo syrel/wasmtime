@@ -9,8 +9,8 @@ use crate::entity::SecondaryMap;
 use crate::inst_predicates::{has_lowering_side_effect, is_constant_64bit};
 use crate::ir::{
     ArgumentPurpose, Block, BlockArg, Constant, ConstantData, DataFlowGraph, ExternalName,
-    Function, GlobalValue, GlobalValueData, Immediate, Inst, InstructionData, RelSourceLoc, SigRef,
-    Signature, Type, Value, ValueDef, ValueLabelAssignments, ValueLabelStart,
+    Function, GlobalValue, GlobalValueData, Immediate, Inst, InstructionData, Opcode, RelSourceLoc,
+    SigRef, Signature, Type, Value, ValueDef, ValueLabelAssignments, ValueLabelStart,
 };
 use crate::machinst::valueregs::InvalidSentinel;
 use crate::machinst::{
@@ -1671,6 +1671,41 @@ impl<'func, I: VCodeInst> Lower<'func, I> {
     pub fn emit(&mut self, mach_inst: I) {
         trace!("emit: {:?}", mach_inst);
         self.ir_insts.push(mach_inst);
+    }
+
+    /// Says whether `val` is the result of a `get_pinned_reg` and the pinned
+    /// register still holds that value where code is emitted now: both are in
+    /// one block, and no instruction between them sets the register or
+    /// calls. A user of the value may then read the register itself.
+    /// When a load is sunk into a later instruction, "now" is the place of
+    /// the instruction that takes it.
+    pub fn pinned_reg_read_in_place(&self, val: Value) -> bool {
+        // How far the read may lie before its user.
+        const REACH: usize = 32;
+        let ValueDef::Result(read, _) = self.f.dfg.value_def(val) else {
+            return false;
+        };
+        if self.f.dfg.insts[read].opcode() != Opcode::GetPinnedReg {
+            return false;
+        }
+        let Some(now) = self.cur_inst else {
+            return false;
+        };
+        let mut at = read;
+        for _ in 0..REACH {
+            let Some(next) = self.f.layout.next_inst(at) else {
+                return false;
+            };
+            if next == now {
+                return true;
+            }
+            let opcode = self.f.dfg.insts[next].opcode();
+            if opcode == Opcode::SetPinnedReg || opcode.is_call() {
+                return false;
+            }
+            at = next;
+        }
+        false
     }
 
     /// Indicate that the side-effect of an instruction has been sunk to the

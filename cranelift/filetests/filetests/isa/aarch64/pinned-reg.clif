@@ -13,15 +13,11 @@ block0:
 
 ; VCode:
 ; block0:
-;   mov x1, x21
-;   add x1, x1, #1
-;   mov x21, x1
+;   add x21, x21, #1
 ;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   mov x1, x21
-;   add x1, x1, #1
-;   mov x21, x1
+;   add x21, x21, #1
 ;   ret
 

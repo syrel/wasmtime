@@ -220,9 +220,7 @@ block0(v0: i64, v1: i64):
 ;   str x19, [sp, #-16]!
 ; block0:
 ;   mov x15, x0
-;   mov x7, x21
-;   add x7, x7, #8
-;   mov x21, x7
+;   add x21, x21, #8
 ;   mov x19, x15
 ;   mov x0, x19
 ;   blr x19
@@ -237,9 +235,7 @@ block0(v0: i64, v1: i64):
 ;   str x19, [sp, #-0x10]!
 ; block1: ; offset 0xc
 ;   mov x15, x0
-;   mov x7, x21
-;   add x7, x7, #8
-;   mov x21, x7
+;   add x21, x21, #8
 ;   mov x19, x15
 ;   mov x0, x19
 ;   blr x19

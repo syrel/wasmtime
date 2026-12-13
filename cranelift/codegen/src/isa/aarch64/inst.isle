@@ -4008,6 +4008,17 @@
         (if-let uimm12 (uimm12_scaled_from_i64 offset ty))
         (AMode.UnsignedOffset val uimm12))
 
+;; The base is a read of the pinned register, and the register still holds
+;; that value here: the register itself is the base.
+(rule 10 (amode_no_more_iconst ty x @ (get_pinned_reg _) offset)
+        (if-let _ (pinned_reg_in_place x))
+        (if-let simm9 (simm9_from_i64 offset))
+        (AMode.Unscaled (preg_to_reg (preg_pinned)) simm9))
+(rule 11 (amode_no_more_iconst ty x @ (get_pinned_reg _) offset)
+        (if-let _ (pinned_reg_in_place x))
+        (if-let uimm12 (uimm12_scaled_from_i64 offset ty))
+        (AMode.UnsignedOffset (preg_to_reg (preg_pinned)) uimm12))
+
 ;; Optimizations where addition can fold some operations into the `amode`.
 ;;
 ;; Note that here these take higher priority than constants because an
@@ -4696,6 +4707,21 @@
 (decl write_pinned_reg (Reg) SideEffectNoResult)
 (rule (write_pinned_reg val)
       (mov_to_preg (preg_pinned) val))
+
+;; Matches a value that `get_pinned_reg` read, where the pinned register
+;; still holds it at the place that code is emitted for.
+(decl pure partial pinned_reg_in_place (Value) Value)
+(extern constructor pinned_reg_in_place pinned_reg_in_place)
+
+(decl writable_pinned_reg () WritableReg)
+(extern constructor writable_pinned_reg writable_pinned_reg)
+
+;; The pinned register moves by an immediate, in place.
+(decl move_pinned_reg (ALUOp Imm12) SideEffectNoResult)
+(rule (move_pinned_reg op imm)
+      (SideEffectNoResult.Inst
+       (MInst.AluRRImm12 op (OperandSize.Size64) (writable_pinned_reg)
+                         (preg_to_reg (preg_pinned)) imm)))
 
 ;; Helpers for stackslot effective address generation.
 
