@@ -1310,6 +1310,7 @@ where
         Opcode::GetExceptionHandlerAddress => unimplemented!("GetExceptionHandlerAddress"),
 
         Opcode::SequencePoint => unimplemented!("SequencePoint"),
+        Opcode::CaptureCall => unimplemented!("CaptureCall"),
     })
 }
 
